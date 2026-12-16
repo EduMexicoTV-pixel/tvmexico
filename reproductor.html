@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cabina de Monitoreo // TVMÉXICO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    /* Reproductor unificado estilo streaming (Móvil / Tablet / PC) */
+    .video-wrapper {
+      position: relative;
+      width: 100%;
+      background: #000;
+      overflow: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .video-wrapper:fullscreen,
+    .video-wrapper:-webkit-full-screen {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+    }
+
+    .video-wrapper:fullscreen:not(.controls-visible),
+    .video-wrapper:-webkit-full-screen:not(.controls-visible) {
+      cursor: none;
+    }
+
+    .video-wrapper video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+
+    /* Ubicado arriba a la derecha para no estorbar los botones centrales */
+    .buffer-indicator {
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      background: rgba(10, 10, 12, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      z-index: 5;
+      pointer-events: none;
+      backdrop-filter: blur(4px);
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .stream-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 14px 18px;
+      background: linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0.78) 0%,
+        rgba(0, 0, 0, 0.15) 32%,
+        rgba(0, 0, 0, 0.15) 68%,
+        rgba(0, 0, 0, 0.86) 100%
+      );
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease;
+    }
+
+    .video-wrapper.controls-visible .stream-overlay {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Barra superior dentro del reproductor */
+    .stream-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #fff;
+      padding-right: 150px;
+    }
+
+    .video-wrapper:not(:fullscreen):not(:-webkit-full-screen) #btnMinimize {
+      display: none;
+    }
+
+    .stream-meta {
+      min-width: 0;
+    }
+
+    .stream-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #fff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .stream-sub {
+      font-size: 0.72rem;
+      color: rgba(255, 255, 255, 0.75);
+      margin-top: 2px;
+    }
+
+    /* Botones centrales (-10s, Play/Pausa, +10s) */
+    .stream-center {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+    }
+
+    .circle-ctrl {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(0, 0, 0, 0.58);
+      color: #fff;
+      font-size: 0.82rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      transition: transform 0.12s ease, background 0.15s ease;
+    }
+
+    .circle-ctrl-main {
+      width: 66px;
+      height: 66px;
+    }
+
+    .circle-ctrl:hover,
+    .pill-ctrl:hover {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .circle-ctrl:active,
+    .pill-ctrl:active {
+      transform: scale(0.93);
+    }
+
+    /* Barra inferior flotante */
+    .stream-bottom {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .stream-bottom-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .stream-time {
+      background: rgba(0, 0, 0, 0.62);
+      color: #fff;
+      font-size: 0.76rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stream-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .pill-ctrl {
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(0, 0, 0, 0.58);
+      color: #fff;
+      font-size: 0.76rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+    }
+
+    .volume-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .volume-slider {
+      width: 72px;
+      height: 4px;
+      accent-color: #ff1e27;
+      cursor: pointer;
+    }
+
+    /* Barra de progreso roja estilo streaming */
+    .stream-seek {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.3);
+      outline: none;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .stream-seek::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ff1e27;
+      border: 2px solid #fff;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+    }
+
+    .stream-seek::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #ff1e27;
+      border: 2px solid #fff;
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.6);
+    }
+
+    @media (max-width: 640px) {
+      .stream-overlay {
+        padding: 10px 12px;
+      }
+      .stream-center {
+        gap: 20px;
+      }
+      .circle-ctrl {
+        width: 46px;
+        height: 46px;
+        font-size: 0.76rem;
+      }
+      .circle-ctrl-main {
+        width: 58px;
+        height: 58px;
+      }
+      .volume-slider {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand-group">
+      <div class="rec-dot"></div>
+      <a class="brand-title" href="index.html">TVMÉXICO <span>// HEMEROTECA AUDIOVISUAL</span></a>
+      <div id="syncBadge" class="status-badge mono">CATÁLOGO LISTO</div>
+    </div>
+
+    <div class="header-actions">
+      <span id="backBtnContainer"></span>
+      <a id="backSectionBtn" href="index.html" class="btn">Ver Playlist</a>
+      <a href="index.html" class="btn">Inicio</a>
+    </div>
+  </header>
+
+  <section class="player-layout">
+    <div class="monitor-column">
+      <div class="monitor-frame">
+        <div class="monitor-osd mono">
+          <div class="osd-left">
+            <span class="osd-rec">● ARCHIVO</span>
+            <span id="osdChannel">CH-01</span>
+            <span id="osdYear">AÑO: 2026</span>
+            <span id="osdCollection" style="color: var(--text-main);">SECCIÓN</span>
+          </div>
+          <button id="crtToggle" class="ctrl-btn mono" onclick="toggleCRT()">MONITOR PVM: OFF</button>
+        </div>
+
+        <div class="video-wrapper controls-visible" id="videoWrapper">
+          <video id="videoPlayer" playsinline preload="metadata"></video>
+          <div id="scanlines" class="scanlines-overlay"></div>
+          <div id="bufferIndicator" class="buffer-indicator mono hidden">⏳ CARGANDO SEÑAL...</div>
+
+          <!-- Controles flotantes estilo streaming (funcionan en ventana y en pantalla completa) -->
+          <div class="stream-overlay" id="streamOverlay">
+            <div class="stream-top">
+              <button type="button" class="pill-ctrl" id="btnMinimize" onclick="toggleFullscreen()" title="Salir de pantalla completa">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </button>
+              <div class="stream-meta">
+                <div class="stream-title" id="overlayTitle">Cargando emisión...</div>
+                <div class="stream-sub mono" id="overlaySub">TVMÉXICO // ARCHIVO</div>
+              </div>
+            </div>
+
+            <div class="stream-center">
+              <button type="button" class="circle-ctrl mono" onclick="skipTime(-10)" title="Retroceder 10 segundos (←)">-10s</button>
+
+              <button type="button" class="circle-ctrl circle-ctrl-main" id="centerPlayBtn" onclick="togglePlay()" title="Reproducir / Pausar (Espacio)">
+                <svg id="iconPlay" viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
+                  <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                </svg>
+                <svg id="iconPause" class="hidden" viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
+                  <rect x="6" y="4" width="4" height="16"></rect>
+                  <rect x="14" y="4" width="4" height="16"></rect>
+                </svg>
+              </button>
+
+              <button type="button" class="circle-ctrl mono" onclick="skipTime(10)" title="Adelantar 10 segundos (→)">+10s</button>
+            </div>
+
+            <div class="stream-bottom">
+              <div class="stream-bottom-row">
+                <span class="stream-time mono" id="timeDisplay">00:00:00 / 00:00:00</span>
+
+                <div class="stream-actions">
+                  <div class="volume-box">
+                    <button type="button" class="pill-ctrl" id="muteBtn" onclick="toggleMute()" title="Silenciar (M)">🔊</button>
+                    <input type="range" class="volume-slider" id="volumeSlider" min="0" max="1" step="0.05" value="1" oninput="setVolume(this.value)" />
+                  </div>
+
+                  <button type="button" class="pill-ctrl mono" id="speedBtn" onclick="cycleSpeed()" title="Velocidad">1.0x</button>
+
+                  <button type="button" class="pill-ctrl" id="fullscreenBtn" onclick="toggleFullscreen()" title="Pantalla completa (F)">
+                    <svg id="iconExpand" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="15 3 21 3 21 9"></polyline>
+                      <polyline points="9 21 3 21 3 15"></polyline>
+                      <line x1="21" y1="3" x2="14" y2="10"></line>
+                      <line x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                    <svg id="iconCompress" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="4 14 10 14 10 20"></polyline>
+                      <polyline points="20 10 14 10 14 4"></polyline>
+                      <line x1="14" y1="10" x2="21" y2="3"></line>
+                      <line x1="3" y1="21" x2="10" y2="14"></line>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <input type="range" class="stream-seek" id="seekSlider" min="0" max="100" step="0.1" value="0" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tech-sheet">
+        <div class="sheet-top">
+          <div>
+            <div class="sheet-label mono" id="sheetTag">FICHA DE EMISIÓN</div>
+            <h2 class="sheet-title" id="sheetTitle">Cargando emisión...</h2>
+          </div>
+          <a id="archiveLink" href="https://archive.org/details/@fullmatchm_xico" target="_blank" class="btn mono">VER EN ARCHIVE.ORG ↗</a>
+        </div>
+        <p id="sheetDesc" style="font-size: 0.86rem; color: var(--text-muted); line-height: 1.5;">
+          Transmisión preservada en el archivo digital de TVMéxico en Internet Archive.
+        </p>
+        <div class="sheet-meta-grid mono">
+          <div class="meta-item">
+            <span>IDENTIFICADOR ARCHIVE</span>
+            <strong id="metaId">—</strong>
+          </div>
+          <div class="meta-item">
+            <span>AÑO DE EMISIÓN</span>
+            <strong id="metaYear">—</strong>
+          </div>
+          <div class="meta-item">
+            <span>SECCIÓN</span>
+            <strong id="metaCol">—</strong>
+          </div>
+          <div class="meta-item">
+            <span>SEÑAL</span>
+            <strong id="metaSignal" style="color: var(--ok);">● MP4 DIRECTO</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="playlist-column">
+      <div class="playlist-header">
+        <div class="playlist-title-row">
+          <span class="mono" id="playlistHeading">ÍNDICE DE SECCIÓN</span>
+          <span class="mono" id="playlistCount" style="color: var(--accent);">0</span>
+        </div>
+        <div class="year-pills mono" id="yearPills"></div>
+      </div>
+      <div class="playlist-items" id="playlistItems"></div>
+    </aside>
+  </section>
+
+  <script src="data.js"></script>
+  <script>
+    document.getElementById("backBtnContainer").innerHTML = renderBackButtonHTML("btn btn-accent");
+
+    const params = new URLSearchParams(window.location.search);
+    let activeSectionKey = params.get("s") || "mananitas";
+    const initialVideoId = params.get("v") || "";
+    const initialQuery = params.get("q") || "";
+
+    let activeYearFilter = "TODOS";
+    let currentFilteredList = [];
+    let currentVideoIndex = 0;
+    let activeLoadToken = 0;
+    const resolvedMp4Cache = new Map();
+    const metadataCache = new Map();
+    const speeds = [1.0, 1.25, 1.5, 2.0];
+    let speedIdx = 0;
+
+    const videoEl = document.getElementById("videoPlayer");
+    const videoWrapper = document.getElementById("videoWrapper");
+    const seekSlider = document.getElementById("seekSlider");
+    const bufferIndicator = document.getElementById("bufferIndicator");
+
+    let hideControlsTimer = null;
+    let isSeeking = false;
+    let lastTouchTime = 0;
+
+    function initPlayer() {
+      const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
+      document.getElementById("osdCollection").textContent = secObj.title.toUpperCase();
+      document.getElementById("playlistHeading").textContent = secObj.title.toUpperCase();
+      document.getElementById("backSectionBtn").href = secObj.pageUrl;
+
+      buildYearPills();
+      applySectionFilter(initialQuery);
+
+      const foundIdx = initialVideoId
+        ? currentFilteredList.findIndex(v => v.id === initialVideoId)
+        : 0;
+      if (currentFilteredList.length > 0) {
+        loadVideo(foundIdx >= 0 ? foundIdx : 0);
+      }
+    }
+
+    function buildYearPills() {
+      const baseList = getVideosForSection(activeSectionKey);
+      const years = ["TODOS", ...new Set(baseList.map(v => v.year))].sort((a, b) => {
+        if (a === "TODOS") return -1;
+        if (b === "TODOS") return 1;
+        return b.localeCompare(a);
+      });
+      document.getElementById("yearPills").innerHTML = years.map(y => `
+        <button class="year-pill ${y === activeYearFilter ? 'active' : ''}" onclick="setYearFilter('${y}')">${y}</button>
+      `).join("");
+    }
+
+    function setYearFilter(year) {
+      activeYearFilter = year;
+      buildYearPills();
+      applySectionFilter();
+    }
+
+    function applySectionFilter(searchTerm = "") {
+      let list = getVideosForSection(activeSectionKey);
+      if (activeYearFilter !== "TODOS") {
+        list = list.filter(v => v.year === activeYearFilter);
+      }
+      if (searchTerm.trim() !== "") {
+        const q = searchTerm.toLowerCase();
+        list = catalog.filter(v => v.title.toLowerCase().includes(q) || v.year.includes(q));
+      }
+      currentFilteredList = list;
+      renderPlaylist();
+    }
+
+    function prefetchVideoMeta(videoId) {
+      if (!videoId || metadataCache.has(videoId)) return;
+      const req = fetch(`https://archive.org/metadata/${videoId}`)
+        .then(res => (res.ok ? res.json() : null))
+        .then(metaJson => {
+          if (!metaJson) return null;
+          const mp4File = (metaJson.files || []).find(f => f.name && f.name.toLowerCase().endsWith(".mp4"));
+          if (mp4File) {
+            resolvedMp4Cache.set(videoId, `https://archive.org/download/${videoId}/${encodeURIComponent(mp4File.name)}`);
+          }
+          return metaJson;
+        })
+        .catch(() => null);
+      metadataCache.set(videoId, req);
+    }
+
+    function renderPlaylist() {
+      const container = document.getElementById("playlistItems");
+      document.getElementById("playlistCount").textContent = currentFilteredList.length;
+      container.innerHTML = currentFilteredList.map((item, idx) => {
+        const ch = `CH-${String(idx + 1).padStart(2, "0")}`;
+        const isActive = idx === currentVideoIndex;
+        return `
+          <div class="playlist-item ${isActive ? 'active' : ''}" onclick="loadVideo(${idx})" onmouseenter="prefetchVideoMeta('${item.id}')">
+            <div class="item-ch mono">${item.year}<br>${ch}</div>
+            <div class="item-info">
+              <h4>${item.title}</h4>
+              <span class="mono">${isActive ? '● EN PANTALLA' : 'ARCHIVE // ' + item.date}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function syncPlayStateUI() {
+      const paused = videoEl.paused;
+      document.getElementById("iconPlay").classList.toggle("hidden", !paused);
+      document.getElementById("iconPause").classList.toggle("hidden", paused);
+    }
+
+    function showControls() {
+      videoWrapper.classList.add("controls-visible");
+      clearTimeout(hideControlsTimer);
+      if (!videoEl.paused) {
+        hideControlsTimer = setTimeout(() => {
+          videoWrapper.classList.remove("controls-visible");
+        }, 3200);
+      }
+    }
+
+    async function loadVideo(index) {
+      currentVideoIndex = index;
+      const item = currentFilteredList[index];
+      if (!item) return;
+
+      const loadToken = ++activeLoadToken;
+      const nextUrl = `reproductor.html?v=${encodeURIComponent(item.id)}&s=${encodeURIComponent(activeSectionKey)}`;
+      window.history.replaceState({}, "", nextUrl);
+
+      renderPlaylist();
+      const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
+      const ch = `CH-${String(index + 1).padStart(2, "0")}`;
+
+      document.title = `${item.title} // TVMÉXICO`;
+      document.getElementById("osdChannel").textContent = ch;
+      document.getElementById("osdYear").textContent = `AÑO: ${item.year}`;
+      document.getElementById("overlayTitle").textContent = item.title;
+      document.getElementById("overlaySub").textContent = `${secObj.title.toUpperCase()} • ${item.year} • ${ch}`;
+      document.getElementById("sheetTag").textContent = `FICHA DE EMISIÓN // AÑO ${item.year}`;
+      document.getElementById("sheetTitle").textContent = item.title;
+      document.getElementById("metaId").textContent = item.id;
+      document.getElementById("metaYear").textContent = item.year;
+      document.getElementById("metaCol").textContent = secObj.title;
+      document.getElementById("archiveLink").href = `https://archive.org/details/${item.id}`;
+      document.getElementById("metaSignal").textContent = "⏳ CONECTANDO MP4...";
+      document.getElementById("sheetDesc").textContent = "Transmisión preservada en el archivo digital de TVMéxico en Internet Archive.";
+
+      // Detener transmisión anterior al instante para liberar conexión
+      videoEl.pause();
+      bufferIndicator.classList.remove("hidden");
+      showControls();
+
+      // 1. Arrancar inmediatamente con URL en caché o ruta directa estándar sin esperar metadata
+      const initialMp4 = resolvedMp4Cache.get(item.id) || `https://archive.org/download/${item.id}/${item.id}.mp4`;
+      videoEl.preload = "auto";
+      videoEl.src = initialMp4;
+      videoEl.load();
+      videoEl.play().then(() => {
+        if (loadToken !== activeLoadToken) return;
+        syncPlayStateUI();
+        document.getElementById("metaSignal").textContent = "● STREAMING DIRECTO";
+      }).catch(() => {
+        if (loadToken !== activeLoadToken) return;
+        syncPlayStateUI();
+      });
+
+      // 2. Consultar metadata en segundo plano para descripción y ruta exacta si el nombre difiere
+      prefetchVideoMeta(item.id);
+      const metaJson = await metadataCache.get(item.id);
+      if (loadToken !== activeLoadToken || !metaJson) return;
+
+      if (metaJson.metadata?.description) {
+        document.getElementById("sheetDesc").textContent = String(metaJson.metadata.description).replace(/<[^>]*>?/gm, "");
+      }
+
+      const exactMp4 = resolvedMp4Cache.get(item.id);
+      if (exactMp4 && exactMp4 !== initialMp4 && (videoEl.error || videoEl.readyState === 0)) {
+        videoEl.src = exactMp4;
+        videoEl.load();
+        videoEl.play().then(() => {
+          if (loadToken !== activeLoadToken) return;
+          syncPlayStateUI();
+          document.getElementById("metaSignal").textContent = "● STREAMING DIRECTO";
+        }).catch(() => {
+          if (loadToken !== activeLoadToken) return;
+          syncPlayStateUI();
+          bufferIndicator.classList.add("hidden");
+          document.getElementById("metaSignal").textContent = "● LISTO PARA REPRODUCIR";
+        });
+      }
+    }
+
+    function togglePlay() {
+      if (videoEl.paused) {
+        videoEl.play().catch(() => {});
+      } else {
+        videoEl.pause();
+      }
+      syncPlayStateUI();
+      showControls();
+    }
+
+    function skipTime(sec) {
+      const maxDur = Number.isFinite(videoEl.duration) ? videoEl.duration : videoEl.currentTime + sec;
+      videoEl.currentTime = Math.max(0, Math.min(maxDur, videoEl.currentTime + sec));
+      updateSeekUI();
+      showControls();
+    }
+
+    function cycleSpeed() {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      videoEl.playbackRate = speeds[speedIdx];
+      document.getElementById("speedBtn").textContent = speeds[speedIdx].toFixed(2).replace(".00", ".0") + "x";
+      showControls();
+    }
+
+    function toggleMute() {
+      videoEl.muted = !videoEl.muted;
+      document.getElementById("muteBtn").textContent = videoEl.muted ? "🔇" : "🔊";
+      showControls();
+    }
+
+    function setVolume(val) {
+      const v = parseFloat(val);
+      videoEl.volume = v;
+      videoEl.muted = v === 0;
+      document.getElementById("muteBtn").textContent = videoEl.muted ? "🔇" : "🔊";
+      showControls();
+    }
+
+    function updateFullscreenIcons() {
+      const isFull = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      document.getElementById("iconExpand").classList.toggle("hidden", isFull);
+      document.getElementById("iconCompress").classList.toggle("hidden", !isFull);
+    }
+
+    async function toggleFullscreen() {
+      const isFull = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      try {
+        if (!isFull) {
+          if (videoWrapper.requestFullscreen) {
+            await videoWrapper.requestFullscreen();
+          } else if (videoWrapper.webkitRequestFullscreen) {
+            videoWrapper.webkitRequestFullscreen();
+          }
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock("landscape").catch(() => {});
+          }
+        } else {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
+          }
+          if (screen.orientation && screen.orientation.unlock) {
+            screen.orientation.unlock();
+          }
+        }
+      } catch (e) {}
+      updateFullscreenIcons();
+      showControls();
+    }
+
+    document.addEventListener("fullscreenchange", () => {
+      updateFullscreenIcons();
+      showControls();
+    });
+    document.addEventListener("webkitfullscreenchange", () => {
+      updateFullscreenIcons();
+      showControls();
+    });
+
+    function toggleCRT() {
+      const overlay = document.getElementById("scanlines");
+      const btn = document.getElementById("crtToggle");
+      overlay.classList.toggle("active");
+      btn.textContent = overlay.classList.contains("active") ? "MONITOR PVM: ON" : "MONITOR PVM: OFF";
+    }
+
+    function formatTime(secs) {
+      if (!secs || isNaN(secs)) return "00:00:00";
+      const h = Math.floor(secs / 3600);
+      const m = Math.floor((secs % 3600) / 60);
+      const s = Math.floor(secs % 60);
+      return [h, m, s].map(v => String(v).padStart(2, "0")).join(":");
+    }
+
+    function updateSeekUI() {
+      const duration = videoEl.duration || 0;
+      const current = videoEl.currentTime || 0;
+      const pct = duration > 0 ? (current / duration) * 100 : 0;
+
+      if (!isSeeking) {
+        seekSlider.value = pct;
+      }
+      seekSlider.style.background = `linear-gradient(to right, #ff1e27 ${pct}%, rgba(255,255,255,0.3) ${pct}%)`;
+      document.getElementById("timeDisplay").textContent = `${formatTime(current)} / ${formatTime(duration)}`;
+    }
+
+    seekSlider.addEventListener("input", () => {
+      isSeeking = true;
+      const duration = videoEl.duration || 0;
+      const previewTime = (parseFloat(seekSlider.value) / 100) * duration;
+      seekSlider.style.background = `linear-gradient(to right, #ff1e27 ${seekSlider.value}%, rgba(255,255,255,0.3) ${seekSlider.value}%)`;
+      document.getElementById("timeDisplay").textContent = `${formatTime(previewTime)} / ${formatTime(duration)}`;
+    });
+
+    seekSlider.addEventListener("change", () => {
+      const duration = videoEl.duration || 0;
+      if (duration > 0) {
+        videoEl.currentTime = (parseFloat(seekSlider.value) / 100) * duration;
+      }
+      isSeeking = false;
+      updateSeekUI();
+      showControls();
+    });
+
+    // Interacción táctil (celular/tablet) y ratón (PC) sin conflictos
+    videoWrapper.addEventListener("touchstart", () => {
+      lastTouchTime = Date.now();
+    }, { passive: true });
+
+    videoWrapper.addEventListener("mousemove", () => {
+      if (Date.now() - lastTouchTime < 500) return;
+      showControls();
+    });
+
+    videoWrapper.addEventListener("click", (e) => {
+      if (e.target.closest("button") || e.target.closest("input")) {
+        showControls();
+        return;
+      }
+      if (videoWrapper.classList.contains("controls-visible") && !videoEl.paused) {
+        videoWrapper.classList.remove("controls-visible");
+        clearTimeout(hideControlsTimer);
+      } else {
+        showControls();
+      }
+    });
+
+    // Atajos de teclado en PC
+    document.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        skipTime(-10);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        skipTime(10);
+      } else if (e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        toggleMute();
+      }
+    });
+
+    videoEl.addEventListener("timeupdate", updateSeekUI);
+    videoEl.addEventListener("loadedmetadata", updateSeekUI);
+    videoEl.addEventListener("play", () => {
+      syncPlayStateUI();
+      showControls();
+    });
+    videoEl.addEventListener("pause", () => {
+      syncPlayStateUI();
+      videoWrapper.classList.add("controls-visible");
+      clearTimeout(hideControlsTimer);
+    });
+    videoEl.addEventListener("waiting", () => bufferIndicator.classList.remove("hidden"));
+    videoEl.addEventListener("playing", () => bufferIndicator.classList.add("hidden"));
+    videoEl.addEventListener("canplay", () => bufferIndicator.classList.add("hidden"));
+    videoEl.addEventListener("error", () => {
+      const currentItem = currentFilteredList[currentVideoIndex];
+      if (!currentItem) return;
+      const exactMp4 = resolvedMp4Cache.get(currentItem.id);
+      if (exactMp4 && videoEl.currentSrc !== exactMp4) {
+        videoEl.src = exactMp4;
+        videoEl.load();
+        videoEl.play().catch(() => {});
+      }
+    });
+
+    initPlayer();
+    syncArchive(initPlayer);
+  </script>
+</body>
+</html>
