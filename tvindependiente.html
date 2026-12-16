@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Videos Independientes de la TV Mexicana // TVMéxico</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand-group">
+      <span class="rec-dot"></span>
+      <a class="brand-title mono" href="index.html">TVMÉXICO <span>// HEMEROTECA AUDIOVISUAL</span></a>
+      <span id="syncBadge" class="status-badge mono">CATÁLOGO LOCAL</span>
+    </div>
+    <div class="header-actions">
+      <div id="backBtnContainer"></div>
+      <a class="btn mono" href="playlists.html">Playlists</a>
+      <a class="btn mono" href="index.html">Inicio</a>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <section class="hero-archive">
+      <div>
+        <span class="hero-tag mono">FILA 07 // COLECCIÓN INDEPENDIENTE</span>
+        <h1>Videos Independientes de la TV Mexicana</h1>
+        <p>Transmisiones, cápsulas, especiales y registros independientes vinculados a la historia de la televisión mexicana.</p>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-box">
+          <span id="sectionCount" class="num mono">0</span>
+          <span class="lbl mono">VIDEOS EN FILA</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="row-section">
+      <div class="row-header">
+        <div class="row-title">
+          <span class="row-code mono">FILA 07</span>
+          <span>Catálogo de Videos Independientes</span>
+        </div>
+        <span id="sectionMeta" class="row-meta mono">LISTO PARA CARGAR</span>
+      </div>
+      <div id="sectionGrid" class="registry-grid"></div>
+    </section>
+  </main>
+
+  <script src="data.js"></script>
+  <script>
+    const SECTION_KEY = "tv-independiente"; // Cámbialo si usaste otro key en data.js
+
+    document.getElementById("backBtnContainer").innerHTML = renderBackButtonHTML("btn mono");
+
+    function renderSectionPage() {
+      const grid = document.getElementById("sectionGrid");
+      const countEl = document.getElementById("sectionCount");
+      const metaEl = document.getElementById("sectionMeta");
+
+      const vids = typeof getVideosForSection === "function"
+        ? getVideosForSection(SECTION_KEY)
+        : [];
+
+      if (countEl) countEl.textContent = String(vids.length);
+      if (metaEl) metaEl.textContent = `${vids.length} REGISTROS`;
+
+      if (!vids.length) {
+        grid.innerHTML = `
+          <div class="empty-row-note mono">
+            Aún no hay videos asignados a esta sección en data.js (section: "${SECTION_KEY}").
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = vids.map(v => renderVideoCardHTML(v, SECTION_KEY)).join("");
+    }
+
+    renderSectionPage();
+    if (typeof syncArchive === "function") {
+      syncArchive(renderSectionPage);
+    }
+  </script>
+</body>
+</html>

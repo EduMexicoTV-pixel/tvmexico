@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cabina de Monitoreo // TVMÉXICO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header>
+    <div class="brand-group">
+      <div class="rec-dot"></div>
+      <a class="brand-title" href="index.html">TVMÉXICO <span>// HEMEROTECA AUDIOVISUAL</span></a>
+      <div id="syncBadge" class="status-badge mono">CATÁLOGO LISTO</div>
+    </div>
+
+    <div class="header-actions">
+      <span id="backBtnContainer"></span>
+      <a id="backSectionBtn" href="index.html" class="btn">Ver Playlist</a>
+      <a href="index.html" class="btn">Inicio</a>
+    </div>
+  </header>
+
+  <section class="player-layout">
+    <div class="monitor-column">
+      <div class="monitor-frame">
+        <div class="monitor-osd mono">
+          <div class="osd-left">
+            <span class="osd-rec">● ARCHIVO</span>
+            <span id="osdChannel">CH-01</span>
+            <span id="osdYear">AÑO: 2026</span>
+            <span id="osdCollection" style="color: var(--text-main);">SECCIÓN</span>
+          </div>
+          <button id="crtToggle" class="ctrl-btn mono" onclick="toggleCRT()">MONITOR PVM: OFF</button>
+        </div>
+
+        <div class="video-wrapper">
+          <video id="videoPlayer" playsinline preload="metadata"></video>
+          <div id="scanlines" class="scanlines-overlay"></div>
+        </div>
+
+        <div class="controls-bar">
+          <div class="progress-container" id="progressBar" onclick="seekVideo(event)">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="controls-row">
+            <div class="controls-left">
+              <button class="ctrl-btn mono" id="playPauseBtn" onclick="togglePlay()">▶ PLAY</button>
+              <button class="ctrl-btn mono" onclick="skipTime(-15)">-15s</button>
+              <button class="ctrl-btn mono" onclick="skipTime(15)">+15s</button>
+              <span class="time-display mono" id="timeDisplay">00:00:00 / 00:00:00</span>
+            </div>
+            <div class="controls-right">
+              <button class="ctrl-btn mono" id="speedBtn" onclick="cycleSpeed()">1.0x</button>
+              <button class="ctrl-btn mono" onclick="toggleFullscreen()">⛶ PANTALLA COMPLETA</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tech-sheet">
+        <div class="sheet-top">
+          <div>
+            <div class="sheet-label mono" id="sheetTag">FICHA DE EMISIÓN</div>
+            <h2 class="sheet-title" id="sheetTitle">Cargando emisión...</h2>
+          </div>
+          <a id="archiveLink" href="https://archive.org/details/@fullmatchm_xico" target="_blank" class="btn mono">VER EN ARCHIVE.ORG ↗</a>
+        </div>
+        <p id="sheetDesc" style="font-size: 0.86rem; color: var(--text-muted); line-height: 1.5;">
+          Transmisión preservada en el archivo digital de TVMéxico en Internet Archive.
+        </p>
+        <div class="sheet-meta-grid mono">
+          <div class="meta-item">
+            <span>IDENTIFICADOR ARCHIVE</span>
+            <strong id="metaId">—</strong>
+          </div>
+          <div class="meta-item">
+            <span>AÑO DE EMISIÓN</span>
+            <strong id="metaYear">—</strong>
+          </div>
+          <div class="meta-item">
+            <span>SECCIÓN</span>
+            <strong id="metaCol">—</strong>
+          </div>
+          <div class="meta-item">
+            <span>SEÑAL</span>
+            <strong id="metaSignal" style="color: var(--ok);">● MP4 DIRECTO</strong>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="playlist-column">
+      <div class="playlist-header">
+        <div class="playlist-title-row">
+          <span class="mono" id="playlistHeading">ÍNDICE DE SECCIÓN</span>
+          <span class="mono" id="playlistCount" style="color: var(--accent);">0</span>
+        </div>
+        <div class="year-pills mono" id="yearPills"></div>
+      </div>
+      <div class="playlist-items" id="playlistItems"></div>
+    </aside>
+  </section>
+
+  <script src="data.js"></script>
+  <script>
+    document.getElementById("backBtnContainer").innerHTML = renderBackButtonHTML("btn btn-accent");
+
+    const params = new URLSearchParams(window.location.search);
+    let activeSectionKey = params.get("s") || "mananitas";
+    const initialVideoId = params.get("v") || "";
+    const initialQuery = params.get("q") || "";
+
+    let activeYearFilter = "TODOS";
+    let currentFilteredList = [];
+    let currentVideoIndex = 0;
+    const speeds = [1.0, 1.25, 1.5, 2.0];
+    let speedIdx = 0;
+    const videoEl = document.getElementById("videoPlayer");
+
+    function initPlayer() {
+      const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
+      document.getElementById("osdCollection").textContent = secObj.title.toUpperCase();
+      document.getElementById("playlistHeading").textContent = secObj.title.toUpperCase();
+      document.getElementById("backSectionBtn").href = secObj.pageUrl;
+
+      buildYearPills();
+      applySectionFilter(initialQuery);
+
+      const foundIdx = initialVideoId
+        ? currentFilteredList.findIndex(v => v.id === initialVideoId)
+        : 0;
+      if (currentFilteredList.length > 0) {
+        loadVideo(foundIdx >= 0 ? foundIdx : 0);
+      }
+    }
+
+    function buildYearPills() {
+      const baseList = getVideosForSection(activeSectionKey);
+      const years = ["TODOS", ...new Set(baseList.map(v => v.year))].sort((a, b) => {
+        if (a === "TODOS") return -1;
+        if (b === "TODOS") return 1;
+        return b.localeCompare(a);
+      });
+      document.getElementById("yearPills").innerHTML = years.map(y => `
+        <button class="year-pill ${y === activeYearFilter ? 'active' : ''}" onclick="setYearFilter('${y}')">${y}</button>
+      `).join("");
+    }
+
+    function setYearFilter(year) {
+      activeYearFilter = year;
+      buildYearPills();
+      applySectionFilter();
+    }
+
+    function applySectionFilter(searchTerm = "") {
+      let list = getVideosForSection(activeSectionKey);
+      if (activeYearFilter !== "TODOS") {
+        list = list.filter(v => v.year === activeYearFilter);
+      }
+      if (searchTerm.trim() !== "") {
+        const q = searchTerm.toLowerCase();
+        list = catalog.filter(v => v.title.toLowerCase().includes(q) || v.year.includes(q));
+      }
+      currentFilteredList = list;
+      renderPlaylist();
+    }
+
+    function renderPlaylist() {
+      const container = document.getElementById("playlistItems");
+      document.getElementById("playlistCount").textContent = currentFilteredList.length;
+      container.innerHTML = currentFilteredList.map((item, idx) => {
+        const ch = `CH-${String(idx + 1).padStart(2, "0")}`;
+        const isActive = idx === currentVideoIndex;
+        return `
+          <div class="playlist-item ${isActive ? 'active' : ''}" onclick="loadVideo(${idx})">
+            <div class="item-ch mono">${item.year}<br>${ch}</div>
+            <div class="item-info">
+              <h4>${item.title}</h4>
+              <span class="mono">${isActive ? '● EN PANTALLA' : 'ARCHIVE // ' + item.date}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function loadVideo(index) {
+      currentVideoIndex = index;
+      const item = currentFilteredList[index];
+      if (!item) return;
+
+      const nextUrl = `reproductor.html?v=${encodeURIComponent(item.id)}&s=${encodeURIComponent(activeSectionKey)}`;
+      window.history.replaceState({}, "", nextUrl);
+
+      renderPlaylist();
+      const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
+      const ch = `CH-${String(index + 1).padStart(2, "0")}`;
+
+      document.title = `${item.title} // TVMÉXICO`;
+      document.getElementById("osdChannel").textContent = ch;
+      document.getElementById("osdYear").textContent = `AÑO: ${item.year}`;
+      document.getElementById("sheetTag").textContent = `FICHA DE EMISIÓN // AÑO ${item.year}`;
+      document.getElementById("sheetTitle").textContent = item.title;
+      document.getElementById("metaId").textContent = item.id;
+      document.getElementById("metaYear").textContent = item.year;
+      document.getElementById("metaCol").textContent = secObj.title;
+      document.getElementById("archiveLink").href = `https://archive.org/details/${item.id}`;
+      document.getElementById("metaSignal").textContent = "⏳ RESOLVIENDO MP4...";
+
+      let mp4Url = `https://archive.org/download/${item.id}/${item.id}.mp4`;
+      try {
+        const metaRes = await fetch(`https://archive.org/metadata/${item.id}`);
+        if (metaRes.ok) {
+          const metaJson = await metaRes.json();
+          const mp4File = (metaJson.files || []).find(f => f.name && f.name.toLowerCase().endsWith(".mp4"));
+          if (mp4File) {
+            mp4Url = `https://archive.org/download/${item.id}/${encodeURIComponent(mp4File.name)}`;
+          }
+          if (metaJson.metadata?.description) {
+            document.getElementById("sheetDesc").textContent = String(metaJson.metadata.description).replace(/<[^>]*>?/gm, "");
+          }
+        }
+      } catch (e) {}
+
+      videoEl.src = mp4Url;
+      videoEl.load();
+      videoEl.play().then(() => {
+        document.getElementById("playPauseBtn").textContent = "❚❚ PAUSA";
+        document.getElementById("metaSignal").textContent = "● STREAMING DIRECTO";
+      }).catch(() => {
+        document.getElementById("playPauseBtn").textContent = "▶ PLAY";
+        document.getElementById("metaSignal").textContent = "● LISTO PARA REPRODUCIR";
+      });
+    }
+
+    function togglePlay() {
+      if (videoEl.paused) {
+        videoEl.play();
+        document.getElementById("playPauseBtn").textContent = "❚❚ PAUSA";
+      } else {
+        videoEl.pause();
+        document.getElementById("playPauseBtn").textContent = "▶ PLAY";
+      }
+    }
+
+    function skipTime(sec) {
+      videoEl.currentTime = Math.max(0, Math.min(videoEl.duration || 0, videoEl.currentTime + sec));
+    }
+
+    function cycleSpeed() {
+      speedIdx = (speedIdx + 1) % speeds.length;
+      videoEl.playbackRate = speeds[speedIdx];
+      document.getElementById("speedBtn").textContent = speeds[speedIdx].toFixed(2).replace(".00", ".0") + "x";
+    }
+
+    function toggleFullscreen() {
+      const wrapper = document.querySelector(".video-wrapper");
+      if (!document.fullscreenElement) {
+        wrapper.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen();
+      }
+    }
+
+    function toggleCRT() {
+      const overlay = document.getElementById("scanlines");
+      const btn = document.getElementById("crtToggle");
+      overlay.classList.toggle("active");
+      btn.textContent = overlay.classList.contains("active") ? "MONITOR PVM: ON" : "MONITOR PVM: OFF";
+    }
+
+    function formatTime(secs) {
+      if (!secs || isNaN(secs)) return "00:00:00";
+      const h = Math.floor(secs / 3600);
+      const m = Math.floor((secs % 3600) / 60);
+      const s = Math.floor(secs % 60);
+      return [h, m, s].map(v => String(v).padStart(2, "0")).join(":");
+    }
+
+    videoEl.addEventListener("timeupdate", () => {
+      const pct = videoEl.duration ? (videoEl.currentTime / videoEl.duration) * 100 : 0;
+      document.getElementById("progressFill").style.width = pct + "%";
+      document.getElementById("timeDisplay").textContent = `${formatTime(videoEl.currentTime)} / ${formatTime(videoEl.duration)}`;
+    });
+
+    function seekVideo(e) {
+      const rect = document.getElementById("progressBar").getBoundingClientRect();
+      const pos = (e.clientX - rect.left) / rect.width;
+      if (videoEl.duration) {
+        videoEl.currentTime = pos * videoEl.duration;
+      }
+    }
+
+    initPlayer();
+    syncArchive(initPlayer);
+  </script>
+</body>
+</html>

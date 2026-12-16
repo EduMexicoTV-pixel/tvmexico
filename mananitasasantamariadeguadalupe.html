@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mañanitas a Santa María de Guadalupe // TVMÉXICO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header>
+    <div class="brand-group">
+      <div class="rec-dot"></div>
+      <a class="brand-title" href="index.html">TVMÉXICO <span>// HEMEROTECA AUDIOVISUAL</span></a>
+      <div id="syncBadge" class="status-badge mono">CATÁLOGO LISTO</div>
+    </div>
+    <div class="header-actions">
+      <span id="backBtnContainer"></span>
+      <a href="playlists.html" class="btn">Playlists</a>
+      <a href="index.html" class="btn">Inicio</a>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <section class="hero-archive">
+      <div>
+        <span class="hero-tag mono">FILA 02 // REGISTRO COMPLETO</span>
+        <h2>Mañanitas a Santa María de Guadalupe</h2>
+        <p>Registro completo de todas las emisiones disponibles en esta playlist. Haz clic en cualquiera para abrir la cabina de reproducción.</p>
+      </div>
+      <div class="hero-stats mono">
+        <div class="stat-box">
+          <span class="num" id="secCount">0</span>
+          <span class="lbl">VIDEOS TOTALES</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="registry-grid" id="videosGrid"></section>
+  </main>
+
+  <script src="data.js"></script>
+  <script>
+    document.getElementById("backBtnContainer").innerHTML = renderBackButtonHTML("btn btn-accent");
+    const CURRENT_SECTION = "mananitas";
+
+    function renderSectionPage() {
+      const vids = getVideosForSection(CURRENT_SECTION);
+      document.getElementById("secCount").textContent = vids.length;
+      document.getElementById("videosGrid").innerHTML = vids.length > 0
+        ? vids.map(v => renderVideoCardHTML(v, CURRENT_SECTION)).join("")
+        : `<div class="empty-row-note mono">No hay videos registrados en esta sección todavía.</div>`;
+    }
+
+    renderSectionPage();
+    syncArchive(renderSectionPage);
+  </script>
+</body>
+</html>

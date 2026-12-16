@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Playlists // TVMÉXICO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <header>
+    <div class="brand-group">
+      <div class="rec-dot"></div>
+      <a class="brand-title" href="index.html">TVMÉXICO <span>// HEMEROTECA AUDIOVISUAL</span></a>
+      <div id="syncBadge" class="status-badge mono">CATÁLOGO LISTO</div>
+    </div>
+    <div class="header-actions">
+      <span id="backBtnContainer"></span>
+      <a href="index.html" class="btn">Inicio</a>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <section class="hero-archive">
+      <div>
+        <span class="hero-tag mono">FILA 01 // REGISTRO DE PLAYLISTS</span>
+        <h2>Todas las Playlists</h2>
+        <p>Selecciona cualquier colección temática para ver el registro completo de sus transmisiones.</p>
+      </div>
+      <div class="hero-stats mono">
+        <div class="stat-box">
+          <span class="num">5</span>
+          <span class="lbl">PLAYLISTS</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="registry-grid" id="playlistsGrid"></section>
+  </main>
+
+  <script src="data.js"></script>
+  <script>
+    document.getElementById("backBtnContainer").innerHTML = renderBackButtonHTML("btn btn-accent");
+
+    function renderPage() {
+      document.getElementById("playlistsGrid").innerHTML = SECTIONS.map((sec, idx) => renderPlaylistCardHTML(sec, idx)).join("");
+    }
+    renderPage();
+    syncArchive(renderPage);
+  </script>
+</body>
+</html>
