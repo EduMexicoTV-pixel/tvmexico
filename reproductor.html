@@ -219,6 +219,71 @@
       cursor: pointer;
     }
 
+    /* Contenedor de barra de progreso + vista previa de fotograma */
+    .seek-track-wrap {
+      position: relative;
+      width: 100%;
+      display: flex;
+      align-items: center;
+    }
+
+    .scrub-preview {
+      position: absolute;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 168px;
+      background: rgba(10, 12, 16, 0.94);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      border-radius: 8px;
+      padding: 4px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.8);
+      pointer-events: none;
+      z-index: 8;
+      backdrop-filter: blur(6px);
+    }
+
+    .scrub-frame-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 5px;
+      overflow: hidden;
+      background: #090b0e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .scrub-frame-box canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .scrub-status-note {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.64rem;
+      color: rgba(255, 255, 255, 0.75);
+      background: rgba(9, 11, 14, 0.55);
+      text-align: center;
+      padding: 4px;
+    }
+
+    .scrub-time-badge {
+      margin-top: 4px;
+      text-align: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #fff;
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Barra de progreso roja estilo streaming */
     .stream-seek {
       -webkit-appearance: none;
@@ -412,6 +477,10 @@
       .volume-slider {
         display: none;
       }
+      .scrub-preview {
+        width: 132px;
+        bottom: 20px;
+      }
       .up-next-card {
         right: 12px;
         bottom: 58px;
@@ -536,7 +605,16 @@
                 </div>
               </div>
 
-              <input type="range" class="stream-seek" id="seekSlider" min="0" max="100" step="0.1" value="0" />
+              <div class="seek-track-wrap" id="seekTrackWrap">
+                <div class="scrub-preview hidden" id="scrubPreview">
+                  <div class="scrub-frame-box">
+                    <canvas id="scrubCanvas" width="160" height="90"></canvas>
+                    <span class="scrub-status-note mono hidden" id="scrubStatusNote">Buscando cuadro...</span>
+                  </div>
+                  <div class="scrub-time-badge mono" id="scrubTimeBadge">00:00:00</div>
+                </div>
+                <input type="range" class="stream-seek" id="seekSlider" min="0" max="100" step="0.1" value="0" />
+              </div>
             </div>
           </div>
         </div>
@@ -606,10 +684,27 @@
 
     const videoEl = document.getElementById("videoPlayer");
     const videoWrapper = document.getElementById("videoWrapper");
+    const seekTrackWrap = document.getElementById("seekTrackWrap");
     const seekSlider = document.getElementById("seekSlider");
     const bufferIndicator = document.getElementById("bufferIndicator");
     const upNextCard = document.getElementById("upNextCard");
 
+    const scrubPreview = document.getElementById("scrubPreview");
+    const scrubCanvas = document.getElementById("scrubCanvas");
+    const scrubCtx = scrubCanvas.getContext("2d");
+    const scrubTimeBadge = document.getElementById("scrubTimeBadge");
+    const scrubStatusNote = document.getElementById("scrubStatusNote");
+
+    // Video auxiliar dedicado exclusivamente a extraer fotogramas sin afectar el reproductor principal
+    const previewVideo = document.createElement("video");
+    previewVideo.muted = true;
+    previewVideo.playsInline = true;
+    previewVideo.preload = "metadata";
+    previewVideo.crossOrigin = "anonymous";
+
+    let pendingScrubTime = null;
+    let isScrubSeeking = false;
+    let scrubCanvasBlocked = false;
     let hideControlsTimer = null;
     let isSeeking = false;
     let lastTouchTime = 0;
@@ -679,6 +774,162 @@
         .catch(() => null);
       metadataCache.set(videoId, req);
     }
+
+    function configurePreviewSource(mp4Url) {
+      if (!mp4Url) return;
+      scrubCanvasBlocked = false;
+      scrubStatusNote.classList.add("hidden");
+      if (previewVideo.src !== mp4Url) {
+        previewVideo.src = mp4Url;
+        previewVideo.load();
+      }
+    }
+
+    function drawCurrentPreviewFrame() {
+      if (scrubCanvasBlocked) return;
+      try {
+        if (previewVideo.videoWidth > 0 && previewVideo.videoHeight > 0) {
+          scrubCtx.clearRect(0, 0, scrubCanvas.width, scrubCanvas.height);
+          scrubCtx.drawImage(previewVideo, 0, 0, scrubCanvas.width, scrubCanvas.height);
+          scrubStatusNote.classList.add("hidden");
+          return;
+        }
+      } catch (err) {
+        scrubCanvasBlocked = true;
+      }
+
+      // Respaldo si el servidor externo bloquea la lectura directa del canvas
+      try {
+        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0 && Math.abs(videoEl.currentTime - previewVideo.currentTime) < 1.5) {
+          scrubCtx.clearRect(0, 0, scrubCanvas.width, scrubCanvas.height);
+          scrubCtx.drawImage(videoEl, 0, 0, scrubCanvas.width, scrubCanvas.height);
+          scrubStatusNote.classList.add("hidden");
+          return;
+        }
+      } catch (err) {
+        scrubCanvasBlocked = true;
+      }
+
+      scrubStatusNote.textContent = "Vista previa no disponible";
+      scrubStatusNote.classList.remove("hidden");
+    }
+
+    function requestPreviewAtTime(targetSeconds) {
+      const duration = videoEl.duration || previewVideo.duration || 0;
+      if (!Number.isFinite(duration) || duration <= 0) return;
+
+      const clamped = Math.max(0, Math.min(duration, targetSeconds));
+      scrubTimeBadge.textContent = formatTime(clamped);
+
+      if (!previewVideo.src) {
+        configurePreviewSource(videoEl.currentSrc || videoEl.src);
+      }
+
+      if (scrubCanvasBlocked) {
+        scrubStatusNote.textContent = formatTime(clamped);
+        scrubStatusNote.classList.remove("hidden");
+        return;
+      }
+
+      pendingScrubTime = clamped;
+      if (!isScrubSeeking && previewVideo.readyState >= 1) {
+        const nextSeek = pendingScrubTime;
+        pendingScrubTime = null;
+        isScrubSeeking = true;
+        scrubStatusNote.textContent = "Cargando cuadro...";
+        scrubStatusNote.classList.remove("hidden");
+        try {
+          previewVideo.currentTime = nextSeek;
+        } catch (e) {
+          isScrubSeeking = false;
+        }
+      } else {
+        scrubStatusNote.textContent = "Cargando cuadro...";
+        scrubStatusNote.classList.remove("hidden");
+      }
+    }
+
+    previewVideo.addEventListener("loadedmetadata", () => {
+      if (pendingScrubTime !== null && !isScrubSeeking) {
+        const nextSeek = pendingScrubTime;
+        pendingScrubTime = null;
+        isScrubSeeking = true;
+        try {
+          previewVideo.currentTime = nextSeek;
+        } catch (e) {
+          isScrubSeeking = false;
+        }
+      }
+    });
+
+    previewVideo.addEventListener("seeked", () => {
+      isScrubSeeking = false;
+      drawCurrentPreviewFrame();
+      if (pendingScrubTime !== null) {
+        const nextSeek = pendingScrubTime;
+        pendingScrubTime = null;
+        isScrubSeeking = true;
+        try {
+          previewVideo.currentTime = nextSeek;
+        } catch (e) {
+          isScrubSeeking = false;
+        }
+      }
+    });
+
+    previewVideo.addEventListener("error", () => {
+      isScrubSeeking = false;
+      scrubStatusNote.textContent = formatTime(pendingScrubTime || 0);
+      scrubStatusNote.classList.remove("hidden");
+    });
+
+    function positionScrubPreview(clientX) {
+      const duration = videoEl.duration || 0;
+      const rect = seekTrackWrap.getBoundingClientRect();
+      if (!rect.width) return;
+
+      const rawRatio = (clientX - rect.left) / rect.width;
+      const ratio = Math.max(0, Math.min(1, rawRatio));
+      const previewHalfWidth = scrubPreview.offsetWidth / 2 || 84;
+      const clampedCenterX = Math.max(previewHalfWidth + 4, Math.min(rect.width - previewHalfWidth - 4, ratio * rect.width));
+
+      scrubPreview.style.left = `${clampedCenterX}px`;
+      scrubPreview.classList.remove("hidden");
+
+      if (duration > 0) {
+        requestPreviewAtTime(ratio * duration);
+      } else {
+        scrubTimeBadge.textContent = "00:00:00";
+        scrubStatusNote.textContent = "Sin duración";
+        scrubStatusNote.classList.remove("hidden");
+      }
+    }
+
+    function hideScrubPreview() {
+      pendingScrubTime = null;
+      scrubPreview.classList.add("hidden");
+    }
+
+    seekTrackWrap.addEventListener("mousemove", (e) => {
+      if (Date.now() - lastTouchTime < 500) return;
+      positionScrubPreview(e.clientX);
+    });
+
+    seekTrackWrap.addEventListener("mouseleave", () => {
+      if (!isSeeking) {
+        hideScrubPreview();
+      }
+    });
+
+    seekTrackWrap.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length > 0) {
+        positionScrubPreview(e.touches[0].clientX);
+      }
+    }, { passive: true });
+
+    seekTrackWrap.addEventListener("touchend", () => {
+      hideScrubPreview();
+    });
 
     function renderPlaylist() {
       const container = document.getElementById("playlistItems");
@@ -757,6 +1008,7 @@
       if (!videoEl.paused) {
         hideControlsTimer = setTimeout(() => {
           videoWrapper.classList.remove("controls-visible");
+          hideScrubPreview();
         }, 3200);
       }
     }
@@ -765,6 +1017,8 @@
       currentVideoIndex = index;
       upNextDismissedForIndex = -1;
       upNextCard.classList.add("hidden");
+      hideScrubPreview();
+      scrubCtx.clearRect(0, 0, scrubCanvas.width, scrubCanvas.height);
 
       const item = currentFilteredList[index];
       if (!item) return;
@@ -800,6 +1054,7 @@
 
       // 1. Arrancar inmediatamente con URL en caché o ruta directa estándar sin esperar metadata
       const initialMp4 = resolvedMp4Cache.get(item.id) || `https://archive.org/download/${item.id}/${item.id}.mp4`;
+      configurePreviewSource(initialMp4);
       videoEl.preload = "auto";
       videoEl.src = initialMp4;
       videoEl.load();
@@ -822,6 +1077,9 @@
       }
 
       const exactMp4 = resolvedMp4Cache.get(item.id);
+      if (exactMp4) {
+        configurePreviewSource(exactMp4);
+      }
       if (exactMp4 && exactMp4 !== initialMp4 && (videoEl.error || videoEl.readyState === 0)) {
         videoEl.src = exactMp4;
         videoEl.load();
@@ -952,6 +1210,9 @@
       const previewTime = (parseFloat(seekSlider.value) / 100) * duration;
       seekSlider.style.background = `linear-gradient(to right, #ff1e27 ${seekSlider.value}%, rgba(255,255,255,0.3) ${seekSlider.value}%)`;
       document.getElementById("timeDisplay").textContent = `${formatTime(previewTime)} / ${formatTime(duration)}`;
+      scrubPreview.classList.remove("hidden");
+      scrubTimeBadge.textContent = formatTime(previewTime);
+      requestPreviewAtTime(previewTime);
     });
 
     seekSlider.addEventListener("change", () => {
@@ -961,6 +1222,7 @@
       }
       isSeeking = false;
       updateSeekUI();
+      hideScrubPreview();
       showControls();
     });
 
@@ -975,12 +1237,13 @@
     });
 
     videoWrapper.addEventListener("click", (e) => {
-      if (e.target.closest("button") || e.target.closest("input") || e.target.closest(".up-next-card")) {
+      if (e.target.closest("button") || e.target.closest("input") || e.target.closest(".up-next-card") || e.target.closest(".scrub-preview")) {
         showControls();
         return;
       }
       if (videoWrapper.classList.contains("controls-visible") && !videoEl.paused) {
         videoWrapper.classList.remove("controls-visible");
+        hideScrubPreview();
         clearTimeout(hideControlsTimer);
       } else {
         showControls();
@@ -1030,6 +1293,7 @@
       if (!currentItem) return;
       const exactMp4 = resolvedMp4Cache.get(currentItem.id);
       if (exactMp4 && videoEl.currentSrc !== exactMp4) {
+        configurePreviewSource(exactMp4);
         videoEl.src = exactMp4;
         videoEl.load();
         videoEl.play().catch(() => {});
