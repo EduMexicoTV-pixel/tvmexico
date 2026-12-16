@@ -1275,18 +1275,25 @@
 
     // Atajos de teclado en PC
     document.addEventListener("keydown", (e) => {
-      const tag = document.activeElement?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      const activeEl = document.activeElement;
+      const tag = activeEl?.tagName?.toLowerCase();
+      const inputType = activeEl?.type?.toLowerCase();
+      const isTextTyping = (tag === "input" && inputType !== "range") || tag === "textarea" || tag === "select";
+      if (isTextTyping) return;
 
-      if (e.code === "Space") {
+      if (e.key === "ArrowLeft" || e.code === "ArrowLeft") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (tag === "input" && inputType === "range") activeEl.blur();
+        skipTime(-10);
+      } else if (e.key === "ArrowRight" || e.code === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (tag === "input" && inputType === "range") activeEl.blur();
+        skipTime(10);
+      } else if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        skipTime(-10);
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        skipTime(10);
       } else if (e.key.toLowerCase() === "f") {
         e.preventDefault();
         toggleFullscreen();
@@ -1294,7 +1301,7 @@
         e.preventDefault();
         toggleMute();
       }
-    });
+    }, true);
 
     videoEl.addEventListener("timeupdate", updateSeekUI);
     videoEl.addEventListener("loadedmetadata", updateSeekUI);
