@@ -46,6 +46,14 @@ const SECTIONS = [
     title: "Videos Independientes de la TV Mexicana",
     img: "./img/tv-independiente.png",
     keywords: ["independiente", "independientes", "tv mexicana", "especial"]
+  },
+  {
+    key: "futbol-box-televisa",
+    pageUrl: "futbolboxtelevisa.html",
+    rowCode: "FILA 08",
+    title: "Fútbol + Box de Televisa",
+    img: "./img/futbol-box-televisa.png",
+    keywords: ["futbol televisa", "box televisa", "boxeo televisa", "liga mx", "tudn", "televisa deportes"]
   }
 ];
 
