@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Juegos Olímpicos // TVMÉXICO</title>
+  <link rel="icon" type="image/png" href="img/favicon.png" />
+  <link rel="apple-touch-icon" href="img/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand-group">
+      <span class="rec-dot"></span>
+      <a class="brand-title mono" href="index.html">TVMÉXICO <span>// HEMEROTECA AUDIOVISUAL</span></a>
+      <span id="syncBadge" class="status-badge mono">CATÁLOGO LOCAL</span>
+    </div>
+    <div class="header-actions">
+      <div id="backBtnContainer"></div>
+      <a class="btn mono" href="playlists.html">Playlists</a>
+      <a class="btn mono" href="index.html">Inicio</a>
+    </div>
+  </header>
+
+  <main class="page-container">
+    <section class="hero-archive">
+      <div>
+        <span class="hero-tag mono">FILA 09 // ARCHIVO OLÍMPICO</span>
+        <h1>Juegos Olímpicos</h1>
+        <p>Ceremonias, competencias y transmisiones históricas de los Juegos Olímpicos preservadas en la biblioteca TVMéxico de Internet Archive.</p>
+      </div>
+      <div class="hero-stats">
+        <div class="stat-box">
+          <span id="sectionCount" class="num mono">0</span>
+          <span class="lbl mono">VIDEOS EN FILA</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="row-section">
+      <div class="row-header">
+        <div class="row-title">
+          <span class="row-code mono">FILA 09</span>
+          <span>Catálogo de Juegos Olímpicos</span>
+        </div>
+        <span id="sectionMeta" class="row-meta mono">LISTO PARA CARGAR</span>
+      </div>
+      <div id="sectionGrid" class="registry-grid"></div>
+    </section>
+  </main>
+
+  <script src="data.js"></script>
+  <script>
+    const SECTION_KEY = "juegos-olimpicos";
+
+    document.getElementById("backBtnContainer").innerHTML = renderBackButtonHTML("btn btn-accent");
+
+    function renderSectionPage() {
+      const grid = document.getElementById("sectionGrid");
+      const countEl = document.getElementById("sectionCount");
+      const metaEl = document.getElementById("sectionMeta");
+
+      const vids = typeof getVideosForSection === "function"
+        ? getVideosForSection(SECTION_KEY)
+        : [];
+
+      if (countEl) countEl.textContent = String(vids.length);
+      if (metaEl) metaEl.textContent = `${vids.length} ${vids.length === 1 ? "REGISTRO" : "REGISTROS"}`;
+
+      if (!vids.length) {
+        grid.innerHTML = `
+          <div class="empty-row-note mono">
+            Aún no hay videos asignados a esta sección en data.js (section: "${SECTION_KEY}").
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = vids.map(v => renderVideoCardHTML(v, SECTION_KEY)).join("");
+    }
+
+    renderSectionPage();
+    if (typeof syncArchive === "function") {
+      syncArchive(renderSectionPage);
+    }
+  </script>
+</body>
+</html>

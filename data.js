@@ -40,9 +40,17 @@ const SECTIONS = [
     keywords: ["mundial 2026", "2026 fifa", "fifa 2026"]
   },
   {
+    key: "juegos-olimpicos",
+    pageUrl: "juegosolimpicos.html",
+    rowCode: "FILA 07",
+    title: "Juegos Olímpicos",
+    img: "./img/juegos-olimpicos.png",
+    keywords: ["juegos olimpicos", "olimpicos", "olimpiada", "jjoo", "paris 2024", "los angeles 2028"]
+  },
+  {
     key: "tv-independiente",
     pageUrl: "tvindependiente.html",
-    rowCode: "FILA 07",
+    rowCode: "FILA 08",
     title: "Videos Independientes de la TV Mexicana",
     img: "./img/tv-independiente.png",
     keywords: ["independiente", "independientes", "tv mexicana", "especial"]
@@ -50,7 +58,7 @@ const SECTIONS = [
   {
     key: "futbol-box-televisa",
     pageUrl: "futbolboxtelevisa.html",
-    rowCode: "FILA 08",
+    rowCode: "FILA 09",
     title: "Fútbol + Box de Televisa",
     img: "./img/futbol-box-televisa.png",
     keywords: ["futbol televisa", "box televisa", "boxeo televisa", "liga mx", "tudn", "televisa deportes"]
