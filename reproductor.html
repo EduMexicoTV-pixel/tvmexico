@@ -532,7 +532,7 @@
           <div id="scanlines" class="scanlines-overlay"></div>
           <div id="bufferIndicator" class="buffer-indicator mono hidden">⏳ CARGANDO SEÑAL...</div>
 
-          <!-- Tarjeta flotante "A continuación" (aparece en los últimos 15s o al finalizar) -->
+          <!-- Tarjeta flotante "A continuación" -->
           <div class="up-next-card hidden" id="upNextCard">
             <div class="up-next-header">
               <span>A continuación</span>
@@ -554,7 +554,7 @@
             </div>
           </div>
 
-          <!-- Controles flotantes estilo streaming (funcionan en ventana y en pantalla completa) -->
+          <!-- Controles flotantes estilo streaming -->
           <div class="stream-overlay" id="streamOverlay">
             <div class="stream-top">
               <button type="button" class="pill-ctrl" id="btnMinimize" onclick="toggleFullscreen()" title="Salir de pantalla completa">
@@ -685,6 +685,9 @@
     let currentFilteredList = [];
     let currentVideoIndex = 0;
     let activeLoadToken = 0;
+    let activeVideoId = "";
+    let hasInitialized = false;
+
     const resolvedMp4Cache = new Map();
     const metadataCache = new Map();
     const speeds = [1.0, 1.25, 1.5, 2.0];
@@ -703,11 +706,11 @@
     const scrubTimeBadge = document.getElementById("scrubTimeBadge");
     const scrubStatusNote = document.getElementById("scrubStatusNote");
 
-    // Video auxiliar dedicado exclusivamente a extraer fotogramas sin afectar el reproductor principal
+    // Video auxiliar bajo demanda: NO descarga nada hasta que el usuario interactúa con la barra
     const previewVideo = document.createElement("video");
     previewVideo.muted = true;
     previewVideo.playsInline = true;
-    previewVideo.preload = "metadata";
+    previewVideo.preload = "none";
     previewVideo.crossOrigin = "anonymous";
 
     let pendingScrubTime = null;
@@ -721,18 +724,49 @@
 
     function initPlayer() {
       const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
+      activeSectionKey = secObj.key;
+
       document.getElementById("osdCollection").textContent = secObj.title.toUpperCase();
       document.getElementById("playlistHeading").textContent = secObj.title.toUpperCase();
       document.getElementById("backSectionBtn").href = secObj.pageUrl;
 
       buildYearPills();
-      applySectionFilter(initialQuery);
+      applySectionFilter(initialQuery, false);
 
       const foundIdx = initialVideoId
         ? currentFilteredList.findIndex(v => v.id === initialVideoId)
         : 0;
+
       if (currentFilteredList.length > 0) {
         loadVideo(foundIdx >= 0 ? foundIdx : 0);
+      }
+    }
+
+    function syncPlayerAfterArchiveUpdate() {
+      if (!hasInitialized) {
+        hasInitialized = true;
+        initPlayer();
+        return;
+      }
+
+      const previousId = activeVideoId;
+      buildYearPills();
+      applySectionFilter(initialQuery, true);
+
+      if (previousId && currentFilteredList.length > 0) {
+        const nextIdx = currentFilteredList.findIndex(v => v.id === previousId);
+        if (nextIdx >= 0) {
+          currentVideoIndex = nextIdx;
+          const item = currentFilteredList[nextIdx];
+          if (item) {
+            document.getElementById("osdYear").textContent = `AÑO: ${item.year}`;
+            document.getElementById("sheetTag").textContent = `FICHA DE EMISIÓN // AÑO ${item.year}`;
+            document.getElementById("sheetTitle").textContent = item.title;
+            document.getElementById("metaYear").textContent = item.year;
+          }
+          renderPlaylist();
+          prepareUpNextCard();
+        }
       }
     }
 
@@ -751,10 +785,10 @@
     function setYearFilter(year) {
       activeYearFilter = year;
       buildYearPills();
-      applySectionFilter();
+      applySectionFilter("", false);
     }
 
-    function applySectionFilter(searchTerm = "") {
+    function applySectionFilter(searchTerm = "", preserveIndex = false) {
       let list = getVideosForSection(activeSectionKey);
       if (activeYearFilter !== "TODOS") {
         list = list.filter(v => v.year === activeYearFilter);
@@ -764,24 +798,34 @@
         list = catalog.filter(v => v.title.toLowerCase().includes(q) || v.year.includes(q));
       }
       currentFilteredList = list;
+      if (!preserveIndex) {
+        currentVideoIndex = 0;
+      }
       renderPlaylist();
       prepareUpNextCard();
     }
 
     function prefetchVideoMeta(videoId) {
-      if (!videoId || metadataCache.has(videoId)) return;
-      const req = fetch(`https://archive.org/metadata/${videoId}`)
+      if (!videoId) return null;
+      if (metadataCache.has(videoId)) return metadataCache.get(videoId);
+
+      const req = fetch(`https://archive.org/metadata/${encodeURIComponent(videoId)}`)
         .then(res => (res.ok ? res.json() : null))
         .then(metaJson => {
           if (!metaJson) return null;
-          const mp4File = (metaJson.files || []).find(f => f.name && f.name.toLowerCase().endsWith(".mp4"));
+          const files = metaJson.files || [];
+          const mp4File =
+            files.find(f => f.name && f.name.toLowerCase().endsWith(".mp4") && !/preview|thumb/i.test(f.name)) ||
+            files.find(f => f.name && f.name.toLowerCase().endsWith(".mp4"));
           if (mp4File) {
-            resolvedMp4Cache.set(videoId, `https://archive.org/download/${videoId}/${encodeURIComponent(mp4File.name)}`);
+            resolvedMp4Cache.set(videoId, `https://archive.org/download/${encodeURIComponent(videoId)}/${encodeURIComponent(mp4File.name)}`);
           }
           return metaJson;
         })
         .catch(() => null);
+
       metadataCache.set(videoId, req);
+      return req;
     }
 
     function configurePreviewSource(mp4Url) {
@@ -789,6 +833,7 @@
       scrubCanvasBlocked = false;
       scrubStatusNote.classList.add("hidden");
       if (previewVideo.src !== mp4Url) {
+        previewVideo.preload = "metadata";
         previewVideo.src = mp4Url;
         previewVideo.load();
       }
@@ -807,7 +852,6 @@
         scrubCanvasBlocked = true;
       }
 
-      // Respaldo si el servidor externo bloquea la lectura directa del canvas
       try {
         if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0 && Math.abs(videoEl.currentTime - previewVideo.currentTime) < 1.5) {
           scrubCtx.clearRect(0, 0, scrubCanvas.width, scrubCanvas.height);
@@ -830,8 +874,9 @@
       const clamped = Math.max(0, Math.min(duration, targetSeconds));
       scrubTimeBadge.textContent = formatTime(clamped);
 
-      if (!previewVideo.src) {
-        configurePreviewSource(videoEl.currentSrc || videoEl.src);
+      const currentSource = videoEl.currentSrc || videoEl.src;
+      if (!previewVideo.src && currentSource) {
+        configurePreviewSource(currentSource);
       }
 
       if (scrubCanvasBlocked) {
@@ -970,7 +1015,6 @@
       document.getElementById("upNextCh").textContent = nextCh;
       document.getElementById("upNextTitle").textContent = nextItem.title;
       document.getElementById("upNextThumb").src = `https://archive.org/services/img/${encodeURIComponent(nextItem.id)}`;
-      prefetchVideoMeta(nextItem.id);
     }
 
     function updateUpNextVisibility() {
@@ -1036,15 +1080,21 @@
     }
 
     async function loadVideo(index) {
+      const item = currentFilteredList[index];
+      if (!item) return;
+
       currentVideoIndex = index;
+      activeVideoId = item.id;
       upNextDismissedForIndex = -1;
       autoAdvanceTriggeredForIndex = -1;
       upNextCard.classList.add("hidden");
       hideScrubPreview();
       scrubCtx.clearRect(0, 0, scrubCanvas.width, scrubCanvas.height);
 
-      const item = currentFilteredList[index];
-      if (!item) return;
+      // Liberar el reproductor de vista previa hasta que el usuario haga scrubbing
+      previewVideo.pause();
+      previewVideo.removeAttribute("src");
+      previewVideo.preload = "none";
 
       const loadToken = ++activeLoadToken;
       const nextUrl = `reproductor.html?v=${encodeURIComponent(item.id)}&s=${encodeURIComponent(activeSectionKey)}`;
@@ -1066,19 +1116,18 @@
       document.getElementById("metaId").textContent = item.id;
       document.getElementById("metaYear").textContent = item.year;
       document.getElementById("metaCol").textContent = secObj.title;
-      document.getElementById("archiveLink").href = `https://archive.org/details/${item.id}`;
+      document.getElementById("archiveLink").href = `https://archive.org/details/${encodeURIComponent(item.id)}`;
       document.getElementById("metaSignal").textContent = "⏳ CONECTANDO MP4...";
       document.getElementById("sheetDesc").textContent = "Transmisión preservada en el archivo digital de TVMéxico en Internet Archive.";
 
-      // Detener transmisión anterior al instante para liberar conexión
+      // Detener transmisión anterior al instante
       videoEl.pause();
       bufferIndicator.classList.remove("hidden");
       showControls();
 
-      // 1. Arrancar inmediatamente con URL en caché o ruta directa estándar sin esperar metadata
-      const initialMp4 = resolvedMp4Cache.get(item.id) || `https://archive.org/download/${item.id}/${item.id}.mp4`;
-      configurePreviewSource(initialMp4);
-      videoEl.preload = "auto";
+      // 1. Iniciar el MP4 principal con 100% del ancho de banda
+      const initialMp4 = resolvedMp4Cache.get(item.id) || `https://archive.org/download/${encodeURIComponent(item.id)}/${encodeURIComponent(item.id)}.mp4`;
+      videoEl.preload = "metadata";
       videoEl.src = initialMp4;
       videoEl.load();
       videoEl.play().then(() => {
@@ -1090,9 +1139,8 @@
         syncPlayStateUI();
       });
 
-      // 2. Consultar metadata en segundo plano para descripción y ruta exacta si el nombre difiere
-      prefetchVideoMeta(item.id);
-      const metaJson = await metadataCache.get(item.id);
+      // 2. Consultar metadata en segundo plano sin competir con el arranque
+      const metaJson = await prefetchVideoMeta(item.id);
       if (loadToken !== activeLoadToken || !metaJson) return;
 
       if (metaJson.metadata?.description) {
@@ -1100,9 +1148,6 @@
       }
 
       const exactMp4 = resolvedMp4Cache.get(item.id);
-      if (exactMp4) {
-        configurePreviewSource(exactMp4);
-      }
       if (exactMp4 && exactMp4 !== initialMp4 && (videoEl.error || videoEl.readyState === 0)) {
         videoEl.src = exactMp4;
         videoEl.load();
@@ -1249,7 +1294,6 @@
       showControls();
     });
 
-    // Interacción táctil (celular/tablet) y ratón (PC) sin conflictos
     videoWrapper.addEventListener("touchstart", () => {
       lastTouchTime = Date.now();
     }, { passive: true });
@@ -1273,7 +1317,6 @@
       }
     });
 
-    // Atajos de teclado en PC
     document.addEventListener("keydown", (e) => {
       const activeEl = document.activeElement;
       const tag = activeEl?.tagName?.toLowerCase();
@@ -1323,15 +1366,18 @@
       if (!currentItem) return;
       const exactMp4 = resolvedMp4Cache.get(currentItem.id);
       if (exactMp4 && videoEl.currentSrc !== exactMp4) {
-        configurePreviewSource(exactMp4);
         videoEl.src = exactMp4;
         videoEl.load();
         videoEl.play().catch(() => {});
       }
     });
 
-    initPlayer();
-    syncArchive(initPlayer);
+    catalogReady.then(() => {
+      syncPlayerAfterArchiveUpdate();
+      if (typeof syncArchive === "function") {
+        syncArchive(syncPlayerAfterArchiveUpdate);
+      }
+    });
   </script>
 </body>
 </html>
