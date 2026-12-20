@@ -62,6 +62,14 @@ const SECTIONS = [
     title: "Fútbol + Box de Televisa",
     img: "./img/futbol-box-televisa.png",
     keywords: ["futbol televisa", "box televisa", "boxeo televisa", "liga mx", "tudn", "televisa deportes"]
+  },
+  {
+    key: "tv-internacional",
+    pageUrl: "tvinternacional.html",
+    rowCode: "FILA 10",
+    title: "TV Internacional",
+    img: "./img/tv-internacional.png",
+    keywords: ["internacional", "tv internacional", "usa", "eeuu", "españa", "univision", "telemundo", "cbs", "fox", "nbc", "espn"]
   }
 ];
 
