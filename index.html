@@ -10,6 +10,30 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
+  <style>
+    .hidden {
+      display: none !important;
+    }
+
+    .search-results-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 14px;
+    }
+
+    .search-results-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .search-section-pill {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 0.68rem;
+      color: var(--text-muted);
+    }
+  </style>
 </head>
 <body>
 
@@ -22,7 +46,13 @@
 
     <div class="header-actions">
       <a href="playlists.html" class="btn">Playlists</a>
-      <input type="text" id="globalSearch" class="search-input" placeholder="Buscar emisión o año..." onkeydown="if(event.key==='Enter') location.href='reproductor.html?q='+encodeURIComponent(this.value)" />
+      <input
+        type="text"
+        id="globalSearch"
+        class="search-input"
+        placeholder="Buscar emisión o año..."
+        autocomplete="off"
+      />
     </div>
   </header>
 
@@ -39,14 +69,29 @@
           <span class="lbl">VIDEOS CARGADOS</span>
         </div>
         <div class="stat-box">
-          <span class="num">9 FILAS</span>
+          <span class="num">10 FILAS</span>
           <span class="lbl">SECCIONES</span>
         </div>
       </div>
     </section>
 
+    <!-- RESULTADOS DE LA BÚSQUEDA -->
+    <section class="row-section hidden" id="searchResultsSection">
+      <div class="row-header">
+        <div class="row-title">
+          <span class="row-code mono">BUSCADOR</span>
+          <span id="searchResultsTitle">Resultados de la búsqueda</span>
+        </div>
+        <div class="search-results-actions">
+          <span class="row-meta mono" id="searchResultsCount">0 RESULTADOS</span>
+          <button type="button" class="btn-row-full mono" id="clearSearchBtn">Limpiar búsqueda</button>
+        </div>
+      </div>
+      <div class="search-results-grid" id="searchResultsGrid"></div>
+    </section>
+
     <!-- FILA 1: PLAYLISTS -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 01</span>
@@ -59,7 +104,7 @@
     </section>
 
     <!-- FILA 2: MAÑANITAS -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 02</span>
@@ -72,7 +117,7 @@
     </section>
 
     <!-- FILA 3: FIESTA MEXICANA -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 03</span>
@@ -85,7 +130,7 @@
     </section>
 
     <!-- FILA 4: SUPER BOWL -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 04</span>
@@ -98,7 +143,7 @@
     </section>
 
     <!-- FILA 5: MUNDIAL RETRO -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 05</span>
@@ -111,7 +156,7 @@
     </section>
 
     <!-- FILA 6: MUNDIAL 2026 -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 06</span>
@@ -124,7 +169,7 @@
     </section>
 
     <!-- FILA 7: JUEGOS OLÍMPICOS -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 07</span>
@@ -137,7 +182,7 @@
     </section>
 
     <!-- FILA 8: INDEPENDIENTE -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 08</span>
@@ -150,7 +195,7 @@
     </section>
 
     <!-- FILA 9: FÚTBOL + BOX TELEVISA -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 09</span>
@@ -163,7 +208,7 @@
     </section>
 
     <!-- FILA 10: TV INTERNACIONAL -->
-    <section class="row-section">
+    <section class="row-section home-row">
       <div class="row-header">
         <div class="row-title">
           <span class="row-code mono">FILA 10</span>
@@ -178,6 +223,92 @@
 
   <script src="data.js"></script>
   <script>
+    const searchInput = document.getElementById("globalSearch");
+    const resultsSection = document.getElementById("searchResultsSection");
+    const resultsGrid = document.getElementById("searchResultsGrid");
+    const resultsTitle = document.getElementById("searchResultsTitle");
+    const resultsCount = document.getElementById("searchResultsCount");
+    const clearSearchBtn = document.getElementById("clearSearchBtn");
+    const homeRows = document.querySelectorAll(".home-row");
+
+    function norm(val) {
+      return typeof normalizeText === "function"
+        ? normalizeText(val)
+        : String(val || "").toLowerCase().trim();
+    }
+
+    function getSectionForVideo(item) {
+      const key = typeof detectSection === "function"
+        ? detectSection(item)
+        : (item.section || "mananitas");
+      return SECTIONS.find(s => s.key === key) || SECTIONS[0];
+    }
+
+    function updateQueryInUrl(q) {
+      const url = new URL(window.location.href);
+      if (q) {
+        url.searchParams.set("q", q);
+      } else {
+        url.searchParams.delete("q");
+      }
+      window.history.replaceState({}, "", url.pathname + url.search);
+    }
+
+    function renderSearchResults(rawQuery) {
+      const q = String(rawQuery || "").trim();
+      const nq = norm(q);
+
+      if (!nq) {
+        resultsSection.classList.add("hidden");
+        homeRows.forEach(row => row.classList.remove("hidden"));
+        updateQueryInUrl("");
+        return;
+      }
+
+      const seen = new Set();
+      const matches = catalog.filter(item => {
+        if (!item || !item.id || seen.has(item.id)) return false;
+        const secObj = getSectionForVideo(item);
+        const haystack = [
+          item.id,
+          item.title,
+          item.year,
+          item.date,
+          item.section,
+          secObj?.title,
+          secObj?.rowCode
+        ].map(norm).join(" ");
+
+        if (!haystack.includes(nq)) return false;
+        seen.add(item.id);
+        return true;
+      });
+
+      homeRows.forEach(row => row.classList.add("hidden"));
+      resultsSection.classList.remove("hidden");
+      resultsTitle.textContent = `Resultados de la búsqueda "${q}"`;
+      resultsCount.textContent = `${matches.length} ${matches.length === 1 ? "RESULTADO" : "RESULTADOS"}`;
+      updateQueryInUrl(q);
+
+      if (!matches.length) {
+        resultsGrid.innerHTML = `<div class="empty-row-note mono">Sin coincidencias para "<strong>${q}</strong>" en el catálogo.</div>`;
+        return;
+      }
+
+      resultsGrid.innerHTML = matches.map(v => {
+        const secObj = getSectionForVideo(v);
+        const card = renderVideoCardHTML(v, secObj.key);
+        const href = `reproductor.html?v=${encodeURIComponent(v.id)}&s=${encodeURIComponent(secObj.key)}&q=${encodeURIComponent(q)}`;
+        return card.replace(
+          /href="[^"]*"/,
+          `href="${href}"`
+        ).replace(
+          /<\/div>\s*<\/a>\s*$/,
+          `<span class="search-section-pill mono">${secObj.title}</span></div></a>`
+        );
+      }).join("");
+    }
+
     function renderHome() {
       document.getElementById("totalVideosCount").textContent = catalog.length;
       document.getElementById("playlistsTrack").innerHTML = SECTIONS.map((sec, idx) => renderPlaylistCardHTML(sec, idx)).join("");
@@ -192,6 +323,30 @@
           ? vids.map(v => renderVideoCardHTML(v, sec.key)).join("")
           : `<div class="empty-row-note mono">Sin videos asignados aún a <strong>${sec.title}</strong>.</div>`;
       });
+
+      const currentQ = searchInput.value.trim();
+      if (currentQ) {
+        renderSearchResults(currentQ);
+      }
+    }
+
+    searchInput.addEventListener("input", e => renderSearchResults(e.target.value));
+    searchInput.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        searchInput.value = "";
+        renderSearchResults("");
+        searchInput.blur();
+      }
+    });
+    clearSearchBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      renderSearchResults("");
+      searchInput.focus();
+    });
+
+    const initialQ = (new URLSearchParams(window.location.search).get("q") || "").trim();
+    if (initialQ) {
+      searchInput.value = initialQ;
     }
 
     catalogReady.then(() => {
