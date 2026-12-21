@@ -679,7 +679,7 @@
     const params = new URLSearchParams(window.location.search);
     let activeSectionKey = params.get("s") || "mananitas";
     const initialVideoId = params.get("v") || "";
-    const initialQuery = params.get("q") || "";
+    const initialQuery = (params.get("q") || "").trim();
 
     let activeYearFilter = "TODOS";
     let currentFilteredList = [];
@@ -722,12 +722,62 @@
     let upNextDismissedForIndex = -1;
     let autoAdvanceTriggeredForIndex = -1;
 
+    function norm(str) {
+      return typeof normalizeText === "function"
+        ? normalizeText(str)
+        : String(str || "").toLowerCase().trim();
+    }
+
+    function getSectionObjForItem(item, fallbackKey = activeSectionKey) {
+      const detectedKey = (item && typeof detectSection === "function")
+        ? detectSection(item)
+        : (item && item.section) || fallbackKey;
+      return SECTIONS.find(s => s.key === detectedKey) ||
+             SECTIONS.find(s => s.key === fallbackKey) ||
+             SECTIONS[0];
+    }
+
+    function matchesSearchQuery(item, rawQuery) {
+      const q = norm(rawQuery);
+      if (!q) return true;
+
+      const secObj = getSectionObjForItem(item);
+      const haystack = [
+        item.id,
+        item.title,
+        item.year,
+        item.date,
+        item.section,
+        secObj?.title,
+        secObj?.rowCode
+      ].map(norm).join(" ");
+
+      return haystack.includes(q);
+    }
+
     function initPlayer() {
+      const urlSection = params.get("s");
+      const matchedItem = initialVideoId
+        ? catalog.find(v => v.id === initialVideoId)
+        : null;
+
+      // Si el enlace trae v= y no coincide con ?s= (o ?s= no venía), usar la sección real del video
+      if (matchedItem) {
+        const realSecObj = getSectionObjForItem(matchedItem, urlSection || activeSectionKey);
+        if (!urlSection || realSecObj.key !== urlSection) {
+          activeSectionKey = realSecObj.key;
+        }
+      }
+
       const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
       activeSectionKey = secObj.key;
 
-      document.getElementById("osdCollection").textContent = secObj.title.toUpperCase();
-      document.getElementById("playlistHeading").textContent = secObj.title.toUpperCase();
+      document.getElementById("osdCollection").textContent = initialQuery
+        ? `AÑO / BÚSQUEDA: ${initialQuery.toUpperCase()}`
+        : secObj.title.toUpperCase();
+      document.getElementById("playlistHeading").textContent = initialQuery
+        ? `COINCIDENCIAS "${initialQuery.toUpperCase()}"`
+        : secObj.title.toUpperCase();
       document.getElementById("backSectionBtn").href = secObj.pageUrl;
 
       buildYearPills();
@@ -759,10 +809,13 @@
           currentVideoIndex = nextIdx;
           const item = currentFilteredList[nextIdx];
           if (item) {
+            const secObj = getSectionObjForItem(item, activeSectionKey);
             document.getElementById("osdYear").textContent = `AÑO: ${item.year}`;
             document.getElementById("sheetTag").textContent = `FICHA DE EMISIÓN // AÑO ${item.year}`;
             document.getElementById("sheetTitle").textContent = item.title;
             document.getElementById("metaYear").textContent = item.year;
+            document.getElementById("metaCol").textContent = secObj.title;
+            document.getElementById("backSectionBtn").href = secObj.pageUrl;
           }
           renderPlaylist();
           prepareUpNextCard();
@@ -771,11 +824,14 @@
     }
 
     function buildYearPills() {
-      const baseList = getVideosForSection(activeSectionKey);
-      const years = ["TODOS", ...new Set(baseList.map(v => v.year))].sort((a, b) => {
+      const baseList = initialQuery
+        ? catalog.filter(v => matchesSearchQuery(v, initialQuery))
+        : getVideosForSection(activeSectionKey);
+
+      const years = ["TODOS", ...new Set(baseList.map(v => v.year).filter(Boolean))].sort((a, b) => {
         if (a === "TODOS") return -1;
         if (b === "TODOS") return 1;
-        return b.localeCompare(a);
+        return String(b).localeCompare(String(a));
       });
       document.getElementById("yearPills").innerHTML = years.map(y => `
         <button class="year-pill ${y === activeYearFilter ? 'active' : ''}" onclick="setYearFilter('${y}')">${y}</button>
@@ -785,18 +841,27 @@
     function setYearFilter(year) {
       activeYearFilter = year;
       buildYearPills();
-      applySectionFilter("", false);
+      applySectionFilter(initialQuery, false);
     }
 
     function applySectionFilter(searchTerm = "", preserveIndex = false) {
-      let list = getVideosForSection(activeSectionKey);
+      const q = (searchTerm || "").trim();
+      let list = q
+        ? catalog.filter(v => matchesSearchQuery(v, q))
+        : getVideosForSection(activeSectionKey);
+
       if (activeYearFilter !== "TODOS") {
-        list = list.filter(v => v.year === activeYearFilter);
+        list = list.filter(v => String(v.year) === String(activeYearFilter));
       }
-      if (searchTerm.trim() !== "") {
-        const q = searchTerm.toLowerCase();
-        list = catalog.filter(v => v.title.toLowerCase().includes(q) || v.year.includes(q));
-      }
+
+      // Deduplicar por id manteniendo el orden
+      const seen = new Set();
+      list = list.filter(v => {
+        if (!v || !v.id || seen.has(v.id)) return false;
+        seen.add(v.id);
+        return true;
+      });
+
       currentFilteredList = list;
       if (!preserveIndex) {
         currentVideoIndex = 0;
@@ -988,15 +1053,21 @@
     function renderPlaylist() {
       const container = document.getElementById("playlistItems");
       document.getElementById("playlistCount").textContent = currentFilteredList.length;
+
       container.innerHTML = currentFilteredList.map((item, idx) => {
         const ch = `CH-${String(idx + 1).padStart(2, "0")}`;
         const isActive = idx === currentVideoIndex;
+        const secObj = getSectionObjForItem(item);
+        const subLabel = initialQuery
+          ? `${isActive ? '● EN PANTALLA' : 'ARCHIVE // ' + item.date} · ${secObj.title}`
+          : (isActive ? '● EN PANTALLA' : 'ARCHIVE // ' + item.date);
+
         return `
           <div class="playlist-item ${isActive ? 'active' : ''}" onclick="loadVideo(${idx})" onmouseenter="prefetchVideoMeta('${item.id}')">
             <div class="item-ch mono">${item.year}<br>${ch}</div>
             <div class="item-info">
               <h4>${item.title}</h4>
-              <span class="mono">${isActive ? '● EN PANTALLA' : 'ARCHIVE // ' + item.date}</span>
+              <span class="mono">${subLabel}</span>
             </div>
           </div>
         `;
@@ -1096,15 +1167,22 @@
       previewVideo.removeAttribute("src");
       previewVideo.preload = "none";
 
+      const secObj = getSectionObjForItem(item, activeSectionKey);
+      const ch = `CH-${String(index + 1).padStart(2, "0")}`;
+
+      if (!initialQuery) {
+        activeSectionKey = secObj.key;
+        document.getElementById("osdCollection").textContent = secObj.title.toUpperCase();
+        document.getElementById("playlistHeading").textContent = secObj.title.toUpperCase();
+      }
+
       const loadToken = ++activeLoadToken;
-      const nextUrl = `reproductor.html?v=${encodeURIComponent(item.id)}&s=${encodeURIComponent(activeSectionKey)}`;
+      const qParam = initialQuery ? `&q=${encodeURIComponent(initialQuery)}` : "";
+      const nextUrl = `reproductor.html?v=${encodeURIComponent(item.id)}&s=${encodeURIComponent(secObj.key)}${qParam}`;
       window.history.replaceState({}, "", nextUrl);
 
       renderPlaylist();
       prepareUpNextCard();
-
-      const secObj = SECTIONS.find(s => s.key === activeSectionKey) || SECTIONS[0];
-      const ch = `CH-${String(index + 1).padStart(2, "0")}`;
 
       document.title = `${item.title} // TVMÉXICO`;
       document.getElementById("osdChannel").textContent = ch;
@@ -1116,6 +1194,7 @@
       document.getElementById("metaId").textContent = item.id;
       document.getElementById("metaYear").textContent = item.year;
       document.getElementById("metaCol").textContent = secObj.title;
+      document.getElementById("backSectionBtn").href = secObj.pageUrl;
       document.getElementById("archiveLink").href = `https://archive.org/details/${encodeURIComponent(item.id)}`;
       document.getElementById("metaSignal").textContent = "⏳ CONECTANDO MP4...";
       document.getElementById("sheetDesc").textContent = "Transmisión preservada en el archivo digital de TVMéxico en Internet Archive.";
